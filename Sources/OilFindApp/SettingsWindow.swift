@@ -3,13 +3,32 @@ import SwiftUI
 import ServiceManagement
 import Carbon
 import OilFindCore
+import COilFind
+
+struct ResourceUsage {
+    private var previous: (wall: UInt64, cpu: UInt64)?
+    private(set) var cpuPercent: Double?
+    private(set) var residentBytes: UInt64 = 0
+    private(set) var indexSize: UInt64 = 0
+    private(set) var indexWritten: UInt64 = 0
+
+    mutating func sample(manager: IndexManager?, wall: UInt64 = DispatchTime.now().uptimeNanoseconds,
+                         cpu: UInt64 = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) {
+        if let previous, wall > previous.wall, cpu >= previous.cpu {
+            cpuPercent = 100 * Double(cpu - previous.cpu) / Double(wall - previous.wall)
+        }
+        previous = (wall, cpu)
+        residentBytes = sift_resident_bytes()
+        indexSize = manager?.indexFileSize ?? 0
+        indexWritten = manager?.indexBytesWritten ?? 0
+    }
+}
 
 final class SettingsModel: ObservableObject {
     @Published private(set) var language: AppLanguage
     @Published var launchAtLogin: Bool
     @Published private(set) var showMenuBarItem: Bool
     let topics: AITopicManager
-    let update: UpdateManager
     private var languageObserver: NSObjectProtocol?
     private let languageDefaults: UserDefaults
     private var coverageExplanation: CoverageExplanation?
@@ -19,6 +38,7 @@ final class SettingsModel: ObservableObject {
     @Published var previewWithSpace: Bool
     @Published var excludedExtensionsText: String
     @Published var pinyinEnabled: Bool
+    @Published var includeFolderPaths: Bool
     @Published var excludedPaths: [String]
     @Published var keyCode: UInt32
     @Published var modifiers: UInt32
@@ -31,6 +51,7 @@ final class SettingsModel: ObservableObject {
     @Published var coverage = CoverageStats()
     @Published var explanation: String?
     @Published var expandedCoverage: Set<String> = []
+    @Published private(set) var usage = ResourceUsage()
     @Published var indexedCount = 0
     @Published var scanDate: Date?
     @Published var granted = false
@@ -41,7 +62,7 @@ final class SettingsModel: ObservableObject {
     var additionalSources: (() -> [SearchSource])?
     private var inspectionGeneration = 0
     var onConfigChange: (() -> Void)?
-    var onPinyinChange: (() -> Void)?
+    var onSearchOptionsChange: (() -> Void)?
     var onMenuBarItemChange: ((Bool) -> Void)?
     var suspendHotKey: (() -> Void)?
     var registerHotKey: ((UInt32, UInt32) -> Bool)?
@@ -56,7 +77,6 @@ final class SettingsModel: ObservableObject {
         self.preferences = preferences
         self.languageDefaults = languageDefaults
         self.language = L10n.language
-        self.update = snapshot ? UpdateManager(snapshot: true) : .shared
         launchAtLogin = snapshot ? false : SMAppService.mainApp.status == .enabled
         showMenuBarItem = preferences.object(forKey: "showMenuBarItem") as? Bool ?? true
         if !snapshot { SettingsPreferences.register() }
@@ -67,6 +87,7 @@ final class SettingsModel: ObservableObject {
         indexSystemDirs = !snapshot && defaults.bool(forKey: "indexSystemDirs")
         previewWithSpace = snapshot ? true : (preferences.object(forKey: "previewWithSpace") as? Bool ?? true)
         excludedExtensionsText = snapshot ? "" : (preferences.stringArray(forKey: "excludedExtensions") ?? []).joined(separator: " ")
+        includeFolderPaths = !snapshot && preferences.bool(forKey: "includeFolderPaths")
         pinyinEnabled = snapshot ? true : defaults.bool(forKey: "pinyinEnabled")
         excludedPaths = snapshot ? [] : ExcludedFolders.adding(defaults.stringArray(forKey: "userExcludedPaths") ?? [], to: [])
         keyCode = snapshot ? Shortcut.defaultKeyCode : UInt32(clamping: defaults.integer(forKey: "hotKeyCode"))
@@ -89,7 +110,13 @@ final class SettingsModel: ObservableObject {
     }
     func startRefreshing() {
         refresh(); timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        usage = ResourceUsage()
+        usage.sample(manager: manager)
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.usage.sample(manager: self.manager)
+            self.refresh()
+        }
     }
     func stopRefreshing() { timer?.invalidate(); timer = nil; cancelRecording() }
     func refresh() {
@@ -162,9 +189,14 @@ final class SettingsModel: ObservableObject {
     func commitExcludedExtensions() {
         excludedExtensionsText = SettingsPreferences.setExcludedExtensions(excludedExtensionsText, in: preferences)
     }
+    func setIncludeFolderPaths(_ enabled: Bool) {
+        includeFolderPaths = enabled
+        preferences.set(enabled, forKey: "includeFolderPaths")
+        onSearchOptionsChange?()
+    }
     func setPinyin(_ enabled: Bool) {
         pinyinEnabled = enabled; UserDefaults.standard.set(enabled, forKey: "pinyinEnabled")
-        onPinyinChange?()
+        onSearchOptionsChange?()
     }
     func setLanguage(_ value: AppLanguage) { L10n.setLanguage(value, in: languageDefaults) }
     func setScope(_ key: String, _ enabled: Bool) {
@@ -238,18 +270,6 @@ final class SettingsModel: ObservableObject {
     }
 }
 
-private struct UpdateSettingsRow: View {
-    @ObservedObject var update: UpdateManager
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(L10n.chinese ? "PathGlint 开源版本 · 手动更新" : "PathGlint Open Source · Manual Updates")
-            Link(L10n.chinese ? "查看 GitHub 仓库" : "View GitHub repository",
-                 destination: URL(string: "https://github.com/bilical/PathGlint")!)
-            Text(UpdateManager.current.version.text).font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-}
-
 private struct LanguagePicker: NSViewRepresentable {
     @ObservedObject var model: SettingsModel
     final class Coordinator: NSObject {
@@ -264,6 +284,7 @@ private struct LanguagePicker: NSViewRepresentable {
     func makeNSView(context: Context) -> NSPopUpButton {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.controlSize = .small; button.font = .systemFont(ofSize: 12.5)
+        button.alignment = .right
         button.target = context.coordinator; button.action = #selector(Coordinator.selected(_:))
         button.setAccessibilityIdentifier("settings.language")
         return button
@@ -288,7 +309,9 @@ private struct SettingsForm: View {
                     Text(L10n.text("settings.language")); Spacer()
                     LanguagePicker(model: model).frame(width: 140, height: 24)
                 }
-                UpdateSettingsRow(update: model.update).id(model.language)
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                    Text(L10n.text("settings.version", version)).foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle(L10n.text("settings.login"), isOn: Binding(get: { model.launchAtLogin }, set: model.setLogin))
                     if let error = model.loginError { hint(error).foregroundStyle(.red) }
@@ -307,6 +330,10 @@ private struct SettingsForm: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle(L10n.text("settings.pinyin"), isOn: Binding(get: { model.pinyinEnabled }, set: model.setPinyin))
                     hint(L10n.text("settings.pinyinHint"))
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Toggle(L10n.text("settings.includeFolderPaths"), isOn: Binding(get: { model.includeFolderPaths }, set: model.setIncludeFolderPaths))
+                    hint(L10n.text("settings.includeFolderPathsHint"))
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Toggle(L10n.text("settings.previewSpace"), isOn: Binding(get: { model.previewWithSpace }, set: model.setPreviewWithSpace))
@@ -358,6 +385,13 @@ private struct SettingsForm: View {
                 Button(L10n.text(model.rebuilding ? "settings.rebuilding" : "settings.rebuild"), action: model.rebuild)
                     .disabled(model.rebuilding || model.manager == nil)
             }
+            Section {
+                LabeledContent("CPU", value: model.usage.cpuPercent.map { String(format: "%.1f%%", $0) } ?? "—")
+                LabeledContent(L10n.text("settings.resident"), value: resourceSize(model.usage.residentBytes))
+                LabeledContent(L10n.text("settings.indexSize"), value: resourceSize(model.usage.indexSize))
+                LabeledContent(L10n.text("settings.indexWritten"), value: resourceSize(model.usage.indexWritten))
+            } header: { Text(L10n.text("settings.resources")) }
+              footer: { hint(L10n.text("settings.resourcesHint")) }
             Section {
                 scopeRow("dependency", key: "indexDependencyDirs", enabled: model.indexDependencyDirs)
                 scopeRow("packages", key: "indexPackageContents", enabled: model.indexPackageContents)
@@ -417,6 +451,9 @@ private struct SettingsForm: View {
             Toggle(L10n.text("settings.scope." + name), isOn: Binding(get: { enabled }, set: { model.setScope(key, $0) }))
             hint(L10n.text("settings.scope." + name + "Hint"))
         }
+    }
+    private func resourceSize(_ bytes: UInt64) -> String {
+        bytes < 1000 ? "\(bytes) B" : Presentation.sizeText(bytes)
     }
     private func hint(_ text: String) -> some View { Text(text).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
 }

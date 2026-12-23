@@ -57,7 +57,7 @@ def check_debug_launch(source):
                     pass
                 process.wait()
 
-        for arguments in [[], ["-didFinishOnboarding", "YES", "-automaticUpdates", "YES"]]:
+        for arguments in [[], ["-didFinishOnboarding", "YES"]]:
             code, _, error = run(arguments)
             assert code == 2 and b"background indexing is disabled" in error, (code, error[-2000:])
         output = root / "snapshot.png"

@@ -15,7 +15,7 @@ public enum SettingsPreferences {
         defaults.register(defaults: [
             "hotKeyCode": Int(Shortcut.defaultKeyCode), "hotKeyModifiers": Int(Shortcut.defaultModifiers),
             "showMenuBarItem": true, "previewWithSpace": true, "excludedExtensions": [String](), "pinyinEnabled": true, "userExcludedPaths": [String](), "skippedFullDiskAccess": false, "didFinishOnboarding": false,
-            "indexDependencyDirs": false, "indexPackageContents": false, "indexUserLibrary": false, "indexSystemDirs": false,
+            "includeFolderPaths": false, "indexDependencyDirs": false, "indexPackageContents": false, "indexUserLibrary": false, "indexSystemDirs": false,
             "sortKey": "relevance", "sortAscending": false
         ])
     }
@@ -27,7 +27,8 @@ public enum SettingsPreferences {
         case "size": key = .size
         default: key = .relevance
         }
-        return SearchOptions(sort: key, ascending: defaults.bool(forKey: "sortAscending"), pinyin: defaults.bool(forKey: "pinyinEnabled"))
+        return SearchOptions(sort: key, ascending: defaults.bool(forKey: "sortAscending"), pinyin: defaults.bool(forKey: "pinyinEnabled"),
+                             includeFolderPaths: defaults.bool(forKey: "includeFolderPaths"))
     }
     public static func indexConfig(limited: Bool, in defaults: UserDefaults = .standard) -> IndexConfig {
         var config = IndexConfig.standard(limited: limited)

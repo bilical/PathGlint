@@ -35,6 +35,12 @@ public final class IndexManager {
         DispatchQueue.getSpecific(key: eventKey) == true ? watcherEpoch : eventQueue.sync { watcherEpoch }
     }
     private var updater: IndexUpdater?
+    private var writtenBytes: UInt64 = 0
+    public var indexBytesWritten: UInt64 { locked { writtenBytes } }
+    public var indexFileSize: UInt64 {
+        var info = stat()
+        return stat(dbURL.path, &info) == 0 ? UInt64(info.st_size) : 0
+    }
     private weak var savedStore: IndexStore?
     private var savedVersion: UInt64 = 0, savedMetadataVersion: UInt64 = 0
     private var pendingNotification: DispatchWorkItem?, lastNotification = -Double.infinity
@@ -270,6 +276,7 @@ public final class IndexManager {
             guard self.valid(token), !updater.isCancelled else { return }
             let installed = s.read { s.needsCompaction ? s.compacted() : s }
             self.bufferedEvents.removeAll(keepingCapacity: true); self.bufferedEventBytes = 0; self.bufferedRescan = false
+            let recovering = self.unresolvedLossCursor != nil
             self.unresolvedLossCursor = lost ? startId : nil
             self.recoveryRescanPending = lost
             self.locked { self.currentStore = installed; self.currentScanner = nil; self.rescanning = false; self.hashMs = ms }
@@ -280,7 +287,10 @@ public final class IndexManager {
             self.setState(.ready); self.notifyIndex(replaced: true)
             DispatchQueue.global(qos: .utility).async { _ = Pinyin.shared }
             if !adopted { self.startWatcher(installed, token: token) }
-            self.saveNow(); self.startTimer()
+            // Multiple event losses can trigger back-to-back full scans. Publish each
+            // recovery in memory, but let the normal timer or shutdown persist it.
+            if !isRescan || !recovering { self.saveNow() }
+            self.startTimer()
             self.scanLatestConfigIfNeeded()
             self.startPendingRecovery()
         }
@@ -420,7 +430,8 @@ public final class IndexManager {
     private func startTimer() {
         if timer != nil { return }
         let timer = DispatchSource.makeTimerSource(queue: eventQueue)
-        timer.schedule(deadline: .now()+1800, repeating: 1800)
+        let interval = DispatchTimeInterval.seconds(2 * 60 * 60)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
         timer.setEventHandler { [weak self] in self?.saveQueue.async { [weak self] in self?.saveChanged() } }
         self.timer = timer; timer.resume()
     }
@@ -430,7 +441,8 @@ public final class IndexManager {
         if savedStore === s && savedVersion == version && savedMetadataVersion == metadataVersion { return }
         do {
             // The saved versions are captured under the same read lock as the file snapshot.
-            let saved = try s.saveSnapshot(to: dbURL.path)
+            let saved = try s.saveSnapshot(to: dbURL.path, reuseExisting: savedStore === s)
+            locked { writtenBytes += saved.written }
             savedStore = s; savedVersion = saved.version; savedMetadataVersion = saved.metadataVersion
         } catch { fputs("PathGlint: save failed: \(error)\n", stderr) }
     }

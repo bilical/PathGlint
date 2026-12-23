@@ -26,6 +26,34 @@ final class M7SearchTests: XCTestCase {
         return result
     }
 
+    func testIncludeFolderPaths() throws {
+        let index = store(["追觅科技", "访谈纪要", "财务总监.docx", "财务总监.docx", "追觅报告.pdf"])
+        index.rootPath = "/Volumes/Projects"
+        for i in 1...2 { index.flags[i] |= SiftFlag.dir; index.kind[i] = 1 }
+        index.parent[2] = 1; index.parent[3] = 2
+        let mixed = SearchOptions(includeFolderPaths: true)
+        let query = Query.parse("追觅 财务")
+        let plain = try XCTUnwrap(Searcher.search(query, in: index))
+        XCTAssertTrue(plain.items.isEmpty)
+        let cache = SearchCache()
+        cache.insert(plain)
+        XCTAssertNil(cache.lookup(query: query, options: mixed, store: index))
+        let result = try XCTUnwrap(Searcher.search(query, options: mixed, in: index, previous: plain))
+        XCTAssertEqual(result.items, [3])
+        XCTAssertFalse(result.isNarrowed)
+        XCTAssertEqual(Searcher.search(query, in: index, previous: result)?.items, [])
+        func hits(_ text: String) -> [UInt32] {
+            Searcher.search(Query.parse(text), options: mixed, in: index)!.items.sorted()
+        }
+        XCTAssertEqual(hits("追觅"), [1, 2, 3, 5])
+        XCTAssertEqual(hits("财务 访谈 追觅"), [3])
+        XCTAssertEqual(hits("project 访谈 ext:docx"), [3])
+        XCTAssertEqual(hits("其他|追觅 财务"), [3])
+        XCTAssertEqual(hits("财务 !访谈纪要"), [4])
+        XCTAssertEqual(hits("file:追觅"), [5])
+        XCTAssertEqual(hits("path:追觅 财务"), [3])
+    }
+
     private func isPlainTextFallback(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
         let query = Query.parse(text, now: Date(timeIntervalSince1970: 1_780_000_000), home: "/")
         guard query.clauses.count == 1, query.clauses[0].alternatives.count == 1 else {

@@ -2,12 +2,14 @@ import Foundation
 import COilFind
 
 public enum SortKey { case relevance, name, modified, size }
-public struct SearchOptions {
+public struct SearchOptions: Equatable {
     public var sort: SortKey = .relevance
     public var ascending: Bool = false
     public var kind: UInt8? = nil
     public var pinyin: Bool = true
-    public init(sort: SortKey = .relevance, ascending: Bool = false, kind: UInt8? = nil, pinyin: Bool = true) {
+    public var includeFolderPaths: Bool = false
+    public init(sort: SortKey = .relevance, ascending: Bool = false, kind: UInt8? = nil, pinyin: Bool = true, includeFolderPaths: Bool = false) {
+        self.includeFolderPaths = includeFolderPaths
         self.sort = sort; self.ascending = ascending; self.kind = kind; self.pinyin = pinyin
     }
 }
@@ -87,7 +89,7 @@ private final class SearchPlan {
     var allowedKinds: UInt16 = 0x1ff
     var requiredPath: UnsafePointer<UInt8>?
     var canBatchName: Bool {
-        guard let first = atoms.first, first.tag == .name, !first.negated, first.length > 0,
+        guard let first = atoms.first, first.tag == .name, first.pathMask == nil, !first.negated, first.length > 0,
               clauses.allSatisfy({ $0.count == 1 }) else { return false }
         return atoms.dropFirst().allSatisfy { $0.negated && $0.tag == .name && $0.ascii }
     }
@@ -117,15 +119,20 @@ private final class SearchPlan {
         ownedKeys.append(pointer)
         return UnsafePointer(pointer)
     }
-    func descendantMask(store: IndexStore, components: UnsafePointer<ByteSpan>, count: Int) -> UnsafePointer<UInt8> {
+    func descendantMask(store: IndexStore, components: UnsafePointer<ByteSpan>, count: Int, rootMatches: Bool = false) -> UnsafePointer<UInt8> {
         let inside = UnsafeMutablePointer<UInt8>.allocate(capacity: store.count)
         let dirMatch = UnsafeMutablePointer<UInt8>.allocate(capacity: store.count)
-        // Match the chain ending at each directory, without the trailing wildcard entry.
+        // A single component is a substring. Longer paths end with a trailing wildcard entry.
         DispatchQueue.concurrentPerform(iterations: max(1, (store.count + 65535) / 65536)) { block in
             let end = min(store.count, (block + 1) * 65536)
             for i in (block * 65536)..<end {
                 dirMatch[i] = 0
                 if store.flags[i] & SiftFlag.dir == 0 { continue }
+                if count == 1 {
+                    let name = store.nameBytes(UInt32(i)), term = components[0]
+                    dirMatch[i] = sift_contains(name.baseAddress, name.count, term.bytes, term.count, 0) != 0 ? 1 : 0
+                    continue
+                }
                 var e = UInt32(i), okay = true
                 for k in stride(from: count - 2, through: 0, by: -1) {
                     let component = components[k]
@@ -145,6 +152,7 @@ private final class SearchPlan {
             }
         }
         inside[0] = 0
+        if rootMatches { dirMatch[0] = 1 }
         for i in 1..<store.count {
             let parent = Int(store.parent[i])
             inside[i] = dirMatch[parent] | inside[parent]
@@ -191,7 +199,7 @@ public enum Searcher {
                                               isCancelled: @escaping () -> Bool = { false }, _ body: ((Int, UInt32) -> Bool) -> T) -> T {
         store.read {
             let query = Query(clauses: atoms.map { Clause(alternatives: [$0]) }, raw: "")
-            let plan = makePlan(query, store: store, pinyin: options.pinyin, preserveOrder: true)
+            let plan = makePlan(query, store: store, options: options, preserveOrder: true)
             let scratch = SearchScratch(streamCount: 0, chunkSize: 0, needsCandidates: false, needsScanOut: false, needsScoreOut: false)
             return plan.atoms.withUnsafeBufferPointer { pointer in
                 body { ordinal, id in
@@ -209,7 +217,7 @@ public enum Searcher {
             if query.isEmpty { return recent(query, options: options, store: store, started: started, isCancelled: isCancelled) }
             let narrowed = previous.map { canNarrow(query, options: options, store: store, previous: $0) } ?? false
             let candidateCount = narrowed ? previous!.items.count : store.count - 1
-            let plan = makePlan(query, store: store, pinyin: options.pinyin)
+            let plan = makePlan(query, store: store, options: options)
             let cores = max(1, ProcessInfo.processInfo.activeProcessorCount)
             let chunkSize = narrowed ? 65536 : max(65536, store.count / (cores * 4))
             let chunkCount = max(0, (candidateCount + chunkSize - 1) / chunkSize)
@@ -308,6 +316,7 @@ public enum Searcher {
     private static func canNarrow(_ query: Query, options: SearchOptions, store: IndexStore, previous: SearchResult) -> Bool {
         guard previous.store === store, previous.storeVersion == store.version,
               previous.options.kind == options.kind, previous.options.pinyin == options.pinyin,
+              previous.options.includeFolderPaths == options.includeFolderPaths,
               !previous.query.isEmpty, !previous.query.isTimeDependent,
               query.clauses.count >= previous.query.clauses.count else { return false }
         for i in previous.query.clauses.indices {
@@ -315,6 +324,7 @@ public enum Searcher {
             guard old.count == 1, new.count == 1, !old[0].negated, !new[0].negated,
                   case .name(let oldNeedle, let oldCase) = old[0].matcher,
                   case .name(let newNeedle, let newCase) = new[0].matcher, oldCase == newCase else { return false }
+            if options.includeFolderPaths && old[0].ordinary != new[0].ordinary { return false }
             // An empty name atom is not a universal match in the existing scorer.
             if oldNeedle.isEmpty { return false }
             // Non-ASCII needles also match Unicode lowercase keys; ASCII needles
@@ -350,7 +360,7 @@ public enum Searcher {
         return SearchResult(store: store, query: query, options: options, items: ids, total: ids.count, sortedCount: ids.count, elapsedMs: (CFAbsoluteTimeGetCurrent()-started)*1000, scores: [])
     }
 
-    private static func makePlan(_ query: Query, store: IndexStore, pinyin: Bool, preserveOrder: Bool = false) -> SearchPlan {
+    private static func makePlan(_ query: Query, store: IndexStore, options: SearchOptions, preserveOrder: Bool = false) -> SearchPlan {
         let plan = SearchPlan()
         let rootComponents = store.rootPath.lowercased().split(separator: "/", omittingEmptySubsequences: false).map { Array($0.utf8) }
         let clauses = preserveOrder ? query.clauses : query.clauses.sorted(by: { !$0.alternatives.contains(where: { $0.negated }) && $1.alternatives.contains(where: { $0.negated }) })
@@ -363,6 +373,10 @@ public enum Searcher {
                 case .name(let n, let cs):
                     hot.tag = .name; hot.bytes = plan.bytes(n); hot.length = n.count; hot.flag = cs; hot.ascii = n.allSatisfy { $0 < 128 }
                     hot.excludesRootAncestor = atom.excludesAncestors && rootComponents.contains(n)
+                    if options.includeFolderPaths && atom.ordinary && !atom.negated {
+                        let rootMatches = store.rootPath.lowercased().contains(String(decoding: n, as: UTF8.self))
+                        hot.pathMask = plan.descendantMask(store: store, components: plan.spans([n])!, count: 1, rootMatches: rootMatches)
+                    }
                 case .path(let c):
                     var normalized = c
                     if store.rootPath != "/" && c.count >= rootComponents.count && c.prefix(rootComponents.count).elementsEqual(rootComponents, by: { $0 == $1 }) { normalized = [[]] + c.dropFirst(rootComponents.count) }
@@ -412,9 +426,9 @@ public enum Searcher {
         for clause in query.clauses {
             var needles: [DriverNeedle] = []
             for atom in clause.alternatives {
-                if atom.negated { needles.removeAll(); break }
+                if atom.negated || (options.includeFolderPaths && atom.ordinary) { needles.removeAll(); break }
                 if case .name(let n, let cs) = atom.matcher {
-                    needles.append(DriverNeedle(bytes: n, scanAlt: !cs && (pinyin && n.allSatisfy { $0 < 128 } || n.contains { $0 >= 128 }), caseSensitive: cs))
+                    needles.append(DriverNeedle(bytes: n, scanAlt: !cs && (options.pinyin && n.allSatisfy { $0 < 128 } || n.contains { $0 >= 128 }), caseSensitive: cs))
                 } else if case .glob(let p, let onPath) = atom.matcher, !onPath && clause.alternatives.count == 1 {
                     let part = p.split(whereSeparator: { $0 == 42 || $0 == 63 }).max { $0.count < $1.count }.map(Array.init) ?? []
                     if !part.isEmpty { needles.append(DriverNeedle(bytes: part, scanAlt: false)) }
@@ -747,6 +761,9 @@ public enum Searcher {
         switch atom.tag {
         case .name:
             let match = matchNameHot(name, needle: UnsafeBufferPointer(start: atom.bytes, count: atom.length), cs: atom.flag, ascii: atom.ascii, id: id, pinyin: options.pinyin, store: store, scratch: scratch, scoreNeeded: scoreNeeded)
+            if !match.0, let mask = atom.pathMask, mask[i] != 0 {
+                return AtomMatch(matched: true, baseScore: 0, needleLength: 0)
+            }
             if atom.excludesAncestors && !match.0 {
                 if atom.excludesRootAncestor || sift_has_ancestor(id, store.parent, store.names, store.nameOff, atom.bytes, atom.length) != 0 {
                     return AtomMatch(matched: true, baseScore: 0, needleLength: 0)

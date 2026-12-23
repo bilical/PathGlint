@@ -136,7 +136,7 @@ public struct Query {
                     if !isComposing && !editing { diagnostics.append(d) }
                 } else {
                     let ordinary = !body.contains(":") && !body.contains("/") && !body.hasPrefix("~") && !body.contains("*") && !body.contains("?")
-                    alts.append(Atom(negated: neg, matcher: matcher, excludesAncestors: neg && ordinary))
+                    alts.append(Atom(negated: neg, matcher: matcher, ordinary: ordinary))
                 }
             }
             if i + 1 == tokens.count || tokens[i + 1].body != "|" { flushClause() }
@@ -152,7 +152,8 @@ public struct Query {
 public struct Clause { public var alternatives: [Atom] }
 public struct Atom {
     public var negated: Bool; public var matcher: Matcher
-    public var excludesAncestors: Bool = false
+    var ordinary = false
+    public var excludesAncestors: Bool { negated && ordinary }
 }
 public struct QueryDiagnostic: Equatable {
     public enum Kind: String { case regex, kind, size, date }

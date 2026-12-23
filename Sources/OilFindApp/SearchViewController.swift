@@ -309,7 +309,10 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         let sources = additionalOnly ? [] : searchSources
         let store = sources.first?.store
         var options = filters.options
-        if !snapshot { options.pinyin = UserDefaults.standard.bool(forKey: "pinyinEnabled") }
+        if !snapshot {
+            options.pinyin = UserDefaults.standard.bool(forKey: "pinyinEnabled")
+            options.includeFolderPaths = UserDefaults.standard.bool(forKey: "includeFolderPaths")
+        }
         let query = editingQuery(store: store), previous = results.result
         // Retrying the displayed query is passive, even if an earlier request is still pending.
         let sameSearch = previous?.matchesSearch(query: query, options: options, additionalOnly: additionalOnly) == true

@@ -14,15 +14,10 @@ public enum Application {
         do { try Snapshot.run(arguments, appExtension: appExtension, externalDrives: externalDrives); exit(0) }
         catch { fputs("PathGlint snapshot: \(error)\n", stderr); exit(1) }
     }
-    if UpdateExercise.handles(arguments) {
-        do { try UpdateExercise.start(arguments); NSApplication.shared.run(); exit(0) }
-        catch { fputs("PathGlint update exercise: \(error)\n", stderr); exit(1) }
-    }
     fputs("PathGlint: Debug builds only support --snapshot and controlled test probes; background indexing is disabled.\n", stderr)
     exit(2)
 #else
     let externalDrives = ExternalDriveCatalog()
-    SystemUpdateFiles().registerLaunch(application: Bundle.main.bundleURL, current: UpdateManager.current)
     let app = NSApplication.shared
     SettingsPreferences.register()
     UserDefaults.standard.register(defaults: ["aiTopicsEnabled": false])

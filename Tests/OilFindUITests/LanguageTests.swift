@@ -44,6 +44,7 @@ final class LanguageTests: XCTestCase {
         let picker = try XCTUnwrap(descendants(view).compactMap { $0 as? NSPopUpButton }.first {
             $0.itemTitles.contains("English")
         })
+        XCTAssertEqual(picker.alignment, .right)
         let menu = try XCTUnwrap(picker.menu)
         let english = try XCTUnwrap(menu.items.firstIndex { $0.title == "English" })
         menu.performActionForItem(at: english)
@@ -98,7 +99,7 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(search.searchField.text, "row")
     }
 
-    func testSearchAndUpdateWindowChangeLanguageWithoutRestrictingSearch() throws {
+    func testSearchWindowChangesLanguageWithoutRestrictingSearch() throws {
         _ = NSApplication.shared
         let store = defaults(), original = L10n.language, snapshot = L10n.snapshotChinese
         L10n.snapshotChinese = nil
@@ -106,16 +107,10 @@ final class LanguageTests: XCTestCase {
         L10n.setLanguage(.chinese, in: store)
         let search = SearchViewController(snapshot: true)
         _ = search.view
-        let update = UpdateManager(snapshot: true)
-        update.prepareSnapshot(.latest, manifest: nil)
-        let controller = UpdateWindowController(model: update)
-        defer { controller.window?.close() }
         L10n.setLanguage(.english, in: store)
         XCTAssertTrue(search.searchField.input.isEnabled)
         XCTAssertEqual(search.searchField.input.placeholderAttributedString?.string, "Search files, folders and apps")
         XCTAssertFalse(descendants(search.view).compactMap { $0 as? NSTextField }.contains { $0.stringValue.localizedCaseInsensitiveContains("license") })
-        XCTAssertEqual(controller.window?.title, "Check for Updates…")
-        XCTAssertEqual(update.state, .latest)
     }
 
     func testLegacyAuthorizationCleanupRemovesOldLocalRecords() throws {

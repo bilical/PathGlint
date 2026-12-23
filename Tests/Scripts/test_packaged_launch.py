@@ -37,12 +37,6 @@ def check_launch(package, developer_id=False, isolated_instance=False):
                 plistlib.dump(info, target)
             subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", "--options", "runtime",
                             "--identifier", info["CFBundleIdentifier"], str(app)], check=True)
-        workspace = root / ".oilfind-update-launch-check"
-        workspace.mkdir()
-        (workspace / "receipt.json").write_text(json.dumps({
-            "target": str(app), "version": info["CFBundleShortVersionString"],
-            "build": int(info["CFBundleVersion"]), "previousVersion": "0.0.0", "previousBuild": 0,
-        }))
         home = root / "home"
         home.mkdir()
         # Deny every SwiftPM build directory, not just this checkout's current path.
@@ -58,7 +52,7 @@ def check_launch(package, developer_id=False, isolated_instance=False):
         command = ["/usr/bin/sandbox-exec", "-f", str(profile), str(app / "Contents/MacOS/PathGlint"),
                    "-aiTopicsEnabled", "YES", "-aiTopicsProvider.codex.enabled", "YES",
                    "-aiTopicsProvider.claude.enabled", "NO", "-aiTopicsProvider.workbuddy.enabled", "NO",
-                   "-didFinishOnboarding", "YES", "-automaticUpdates", "NO",
+                   "-didFinishOnboarding", "YES",
                    "-legacyAuthorizationCleanupCompleted", "YES"]
         with (root / "launch.log").open("w+") as log:
             process = subprocess.Popen(command, env={**os.environ, "CFFIXED_USER_HOME": str(home)},
@@ -67,12 +61,12 @@ def check_launch(package, developer_id=False, isolated_instance=False):
                 deadline = time.monotonic() + 15
                 confirmed_at = None
                 while process.poll() is None and time.monotonic() < deadline:
-                    if (workspace / "launch-confirmed").exists():
+                    if (home / "Library/Application Support/PathGlint/ai-topics/index.sqlite").exists():
                         if confirmed_at is None:
                             confirmed_at = time.monotonic()
                         elif time.monotonic() - confirmed_at >= 2:
                             print(f"Packaged launch passed: {info['CFBundleShortVersionString']} "
-                                  f"(build {info['CFBundleVersion']}), isolated resources and launch acknowledgement.")
+                                  f"(build {info['CFBundleVersion']}), isolated resources and local index initialization.")
                             if isolated_instance:
                                 print("Launch used a temporary test identity; the original package signature was verified separately.")
                             return

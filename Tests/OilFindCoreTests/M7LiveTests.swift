@@ -49,6 +49,30 @@ final class M7LiveTests: XCTestCase {
         } while Date() < deadline
         return predicate()
     }
+    func testRepeatedRecoveryPublishesImmediatelyButCoalescesWritesUntilExit() throws {
+        let f = try Fixture(); try f.file("before.txt")
+        let manager = IndexManager(config: f.config, dbURL: f.db, settingsDefaults: nil)
+        manager.start(); defer { manager.stop() }
+        XCTAssertTrue(eventually { manager.state == .ready })
+        _ = manager.watcherEpochForTesting
+        let baseline = manager.indexBytesWritten
+        XCTAssertGreaterThan(baseline, 0)
+        for n in 1...3 {
+            let old = try XCTUnwrap(manager.store)
+            try f.file("new-\(n).txt")
+            manager.injectEvents(f.events([""], flags: UInt32(kFSEventStreamEventFlagUserDropped)), mustRescanAll: true)
+            XCTAssertTrue(eventually { manager.store !== old && !manager.isRescanning })
+            _ = manager.watcherEpochForTesting
+            let current = try XCTUnwrap(manager.store)
+            XCTAssertEqual(Searcher.search(Query.parse("new-"), in: current)?.total, n)
+        }
+        XCTAssertEqual(manager.indexBytesWritten, baseline)
+        manager.stop()
+        XCTAssertGreaterThan(manager.indexBytesWritten, baseline)
+        let saved = try XCTUnwrap(IndexStore.load(from: f.db.path))
+        XCTAssertEqual(Searcher.search(Query.parse("new-"), in: saved)?.total, 3)
+    }
+
     func testT73RootRescanSkipsApply() throws {
         try skipIfCI("Live rescan scheduling is timing-sensitive in CI.")
         let f = try Fixture(); try f.mkdir("dir"); try f.file("dir/leaf.txt")
@@ -392,6 +416,10 @@ final class M7LiveTests: XCTestCase {
         let beforeVersion = store.read { store.version }
         let beforeCursor = max(store.read { store.lastEventId }, FSWatcher.currentEventId())
         let beforeDependency = store.read { store.coverage[.dependency].count }
+        manager.saveNow()
+        let initialBytes = manager.indexBytesWritten
+        XCTAssertGreaterThan(initialBytes, 0)
+        XCTAssertEqual(manager.indexFileSize, UInt64(try Data(contentsOf: f.db).count))
         var indexChanges = 0
         manager.onIndexChange = { indexChanges += 1 }
         let targetCursor = beforeCursor + 100
@@ -404,6 +432,10 @@ final class M7LiveTests: XCTestCase {
         manager.saveNow()
         let saved = try XCTUnwrap(IndexStore.load(from: f.db.path))
         XCTAssertEqual(saved.lastEventId, targetCursor)
+        let afterSave = manager.indexBytesWritten
+        XCTAssertGreaterThan(afterSave, initialBytes)
+        manager.saveNow()
+        XCTAssertEqual(manager.indexBytesWritten, afterSave)
         XCTAssertEqual(saved.coverage[.dependency].count, store.read { store.coverage[.dependency].count })
     }
 }

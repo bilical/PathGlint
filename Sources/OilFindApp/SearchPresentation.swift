@@ -31,7 +31,7 @@ final class SearchPresentation {
     }
     func matchesSearch(query: Query, options: SearchOptions, additionalOnly: Bool) -> Bool {
         guard submittedQuery.raw == query.raw, self.additionalOnly == additionalOnly, let previous = searchOptions else { return false }
-        return previous.kind == options.kind && previous.sort == options.sort && previous.ascending == options.ascending && previous.pinyin == options.pinyin
+        return previous == options
     }
     var query: Query { submittedQuery }
     private var fileCount: Int { supplementedRows?.count ?? single?.items.count ?? multiple?.items.count ?? 0 }

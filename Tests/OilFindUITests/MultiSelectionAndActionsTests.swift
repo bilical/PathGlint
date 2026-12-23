@@ -141,7 +141,11 @@ final class MultiSelectionAndActionsTests: XCTestCase {
         XCTAssertEqual(controller.quickLook.selectedURLs?().count, 3)
 
         let visiblePlates = table.subviews.compactMap { $0 as? TintPlate }.filter { !$0.isHidden && $0.alphaValue > 0 }
-        XCTAssertEqual(visiblePlates.count, 3)
+        // A stationary pointer can also highlight one unselected row.
+        let highlightedRows = visiblePlates.map { table.row(at: NSPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+        let hover = table.row(at: table.convert(window.mouseLocationOutsideOfEventStream, from: nil))
+        let selectionRows = highlightedRows.filter { $0 != hover || controller.results.selectedRows.contains($0) }
+        XCTAssertEqual(selectionRows.sorted(), [1, 2, 3])
 
         XCTAssertTrue(controller.handleKey(key(126, flags: .shift)))
         XCTAssertEqual(controller.results.selectedRows, IndexSet(integersIn: 1...2))

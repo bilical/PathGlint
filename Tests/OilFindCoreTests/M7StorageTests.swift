@@ -51,6 +51,36 @@ final class M7StorageTests: XCTestCase {
         for byte in 0..<8 { data[offset + byte] = UInt8(truncatingIfNeeded: value >> (byte * 8)) }
     }
 
+    func testClonedSnapshotWritesOnlyChangedChunksAndTruncatesOldTail() throws {
+        try withTempDirectory { dir in
+            let url = dir.appendingPathComponent("catalog.idx")
+            let store = persistenceStore()
+            store.buildHash()
+            for i in 0..<20_000 {
+                Array("report-\(i).txt".utf8).withUnsafeBufferPointer {
+                    _ = store.insert(parent: 0, name: $0, attrs: EntryAttrs(type: 0))
+                }
+            }
+            let initial = try store.saveSnapshot(to: url.path, reuseExisting: true)
+            XCTAssertEqual(initial.written, UInt64(try Data(contentsOf: url).count))
+            let probe = dir.appendingPathComponent("probe.idx")
+            let canClone = clonefile(url.path, probe.path, 0) == 0
+            store.lastEventId = 1234
+            let cursor = try store.saveSnapshot(to: url.path, reuseExisting: true)
+            XCTAssertEqual(cursor.written, canClone ? 256 : initial.written)
+            XCTAssertEqual(IndexStore.load(from: url.path)?.lastEventId, 1234)
+            store.mtime[18_000] = 555
+            let changed = try store.saveSnapshot(to: url.path, reuseExisting: true)
+            if canClone { XCTAssertLessThanOrEqual(changed.written, 65536) }
+            XCTAssertEqual(IndexStore.load(from: url.path)?.mtime[18_000], 555)
+            print("Index writes in bytes: full=\(initial.written) cursor=\(cursor.written) timestamp=\(changed.written)")
+            let small = persistenceStore()
+            _ = try small.saveSnapshot(to: url.path, reuseExisting: true)
+            XCTAssertEqual(IndexStore.load(from: url.path)?.count, small.count)
+            if canClone { XCTAssertEqual(IndexStore.load(from: probe.path)?.lastEventId, 0) }
+        }
+    }
+
     func testT71PersistenceRejectsMalformedStructure() throws {
         try withTempDirectory { directory in
             let url = directory.appendingPathComponent("valid.idx")

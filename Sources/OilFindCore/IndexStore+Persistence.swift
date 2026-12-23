@@ -6,29 +6,53 @@ public enum IndexPersistenceError: Error { case noSpace, io(Int32) }
 extension IndexStore {
     private var fileLength: Int { 256 + rootPath.utf8.count + (count+1)*4 + count*4*3 + count*3 + namesLen + (altCount+1)*4 + altCount*4 + altLen }
     public func save(to path: String) throws {
-        try read { try saveLocked(to: path) }
+        _ = try read { try saveLocked(to: path, reuseExisting: false) }
     }
-    internal func saveSnapshot(to path: String) throws -> (version: UInt64, metadataVersion: UInt64) {
-        try read { try saveLocked(to: path); return (version, metadataVersion) }
+    internal func saveSnapshot(to path: String, reuseExisting: Bool) throws -> (version: UInt64, metadataVersion: UInt64, written: UInt64) {
+        try read { (version, metadataVersion, try saveLocked(to: path, reuseExisting: reuseExisting)) }
     }
-    private func saveLocked(to path: String) throws {
+    private func cloneSnapshot(from path: String, to temporary: String) -> Bool {
+        let source = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard source >= 0 else { return false }
+        defer { close(source) }
+        var info = stat()
+        guard fstat(source, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return false }
+        return fclonefileat(source, AT_FDCWD, temporary, 0) == 0
+    }
+    private func saveLocked(to path: String, reuseExisting: Bool) throws -> UInt64 {
         let coverageData = try JSONEncoder().encode(coverage)
         let dir = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         var fs = statfs()
         if statfs(dir, &fs) != 0 { throw IndexPersistenceError.io(errno) }
         if UInt64(fs.f_bavail) * UInt64(fs.f_bsize) < UInt64(fileLength) * 2 { throw IndexPersistenceError.noSpace }
-        let tmp = path + ".tmp.\(getpid())"
-        let fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
-        if fd < 0 { throw IndexPersistenceError.io(errno) }
+        let tmp = path + ".tmp." + UUID().uuidString
+        // Keep the live snapshot untouched until the new one has been synced.
+        let cloned = reuseExisting && cloneSnapshot(from: path, to: tmp)
+        let fd = open(tmp, O_RDWR | O_CLOEXEC | O_NOFOLLOW | (cloned ? 0 : O_CREAT | O_EXCL), 0o600)
+        if fd < 0 {
+            let error = errno
+            if cloned { unlink(tmp) }
+            throw IndexPersistenceError.io(error)
+        }
         defer { close(fd); unlink(tmp) }
+        let chunk = 64 * 1024
+        let buffer = cloned ? UnsafeMutableRawPointer.allocate(byteCount: chunk, alignment: 8) : nil
+        defer { buffer?.deallocate() }
+        var position: off_t = 0, written: UInt64 = 0
         func writeBytes(_ pointer: UnsafeRawPointer, _ length: Int) throws {
             var offset = 0
             while offset < length {
-                let n = Darwin.write(fd, pointer.advanced(by: offset), length - offset)
+                let bytes = pointer.advanced(by: offset)
+                let size = cloned ? min(chunk, length - offset) : length - offset
+                if let buffer, pread(fd, buffer, size, position) == size, memcmp(buffer, bytes, size) == 0 {
+                    position += off_t(size); offset += size
+                    continue
+                }
+                let n = pwrite(fd, bytes, size, position)
                 if n < 0 && errno == EINTR { continue }
                 if n <= 0 { throw IndexPersistenceError.io(errno) }
-                offset += n
+                position += off_t(n); offset += n; written += UInt64(n)
             }
         }
         var header = [UInt8](repeating: 0, count: 256)
@@ -46,8 +70,10 @@ extension IndexStore {
         try writeBytes(flags, count); try writeBytes(depth, count); try writeBytes(kind, count); try writeBytes(names, namesLen)
         try writeBytes(altOff, (altCount+1)*4); try writeBytes(altOwner, altCount*4); try writeBytes(altNames, altLen)
         try coverageData.withUnsafeBytes { try writeBytes($0.baseAddress!, $0.count) }
+        if cloned && ftruncate(fd, position) != 0 { throw IndexPersistenceError.io(errno) }
         if fsync(fd) != 0 { throw IndexPersistenceError.io(errno) }
         if rename(tmp, path) != 0 { throw IndexPersistenceError.io(errno) }
+        return written
     }
     public static func load(from path: String) -> IndexStore? {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe), data.count >= 256 else { return nil }

@@ -27,7 +27,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hotKey: HotKey?
     private var manager: IndexManager?
     private var settingsController: SettingsWindowController?
-    private var updateItem: NSMenuItem?, checkUpdateItem: NSMenuItem?, quitItem: NSMenuItem?
     private var secondaryInstance = false
     private var openItem: NSMenuItem?, hotKeyFailureItem: NSMenuItem?
     private var permissionTimer: Timer?
@@ -46,8 +45,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
             return
         }
-        UpdateManager.shared.start()
-        UpdateManager.shared.onChange = { [weak self] in self?.refreshUpdateMenu() }
         NSApp.setActivationPolicy(.accessory)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(reopenRequested(_:)), name: Self.showRequest, object: nil)
         let defaults = UserDefaults.standard
@@ -89,9 +86,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if let limited = indexRequest { startIndex(limited: limited) }
-        if let failure = SystemUpdateFiles().cleanupAfterLaunch(application: Bundle.main.bundleURL, current: UpdateManager.current) {
-            UpdateManager.shared.reportLaunchFailure(failure)
-        }
     }
     private func finishWelcome(source: PanelSource = .welcome) {
         guard welcomeState?.isShowing == true else { return }
@@ -165,10 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem = item("menu.loginItem", #selector(toggleLogin))
         settingsItem = item("menu.settings", #selector(showSettings), ",")
         refreshExtensionMenu()
-        checkUpdateItem = item("update.check", #selector(checkUpdates))
-        updateItem = item("update.check", #selector(presentUpdate))
-        refreshUpdateMenu()
-        menu.addItem(.separator()); quitItem = item("menu.quit", #selector(quit), "q")
+        menu.addItem(.separator()); _ = item("menu.quit", #selector(quit), "q")
         appExtension?.onSettingsMenuItemChange = { [weak self] in self?.refreshExtensionMenu() }
         if languageObserver == nil {
             languageObserver = NotificationCenter.default.addObserver(forName: L10n.changed, object: nil, queue: .main) { [weak self] _ in
@@ -181,7 +172,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func localizeMenu() {
         for (key, item) in localizedMenuItems { item.title = L10n.text(key) }
         if let menu = statusMenu { menuWillOpen(menu) }
-        refreshUpdateMenu()
     }
     private func registerHotKey(keyCode: UInt32, modifiers: UInt32) -> Bool {
         hotKey?.unregister()
@@ -208,14 +198,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.manager?.updateConfig(SettingsPreferences.indexConfig(limited: self.limited))
             }
             model.onMenuBarItemChange = { [weak self] in self?.setMenuBarItemVisible($0) }
-            model.onPinyinChange = { [weak self] in self?.panel.searchController.startSearch(preserveSelection: true) }
+            model.onSearchOptionsChange = { [weak self] in self?.panel.searchController.startSearch(preserveSelection: true) }
             settingsController = SettingsWindowController(model: model, appExtension: appExtension, externalDrives: externalDrives)
         }
         settingsController?.present()
     }
     func menuWillOpen(_ menu: NSMenu) {
         refreshExtensionMenu()
-        refreshUpdateMenu()
         if let store = manager?.store { countItem?.title = L10n.text("menu.indexed", Presentation.countText(store.read { store.liveCount })) }
         else { countItem?.title = L10n.text("menu.indexing") }
         limitedItem?.isHidden = !limited
@@ -239,17 +228,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         extensionItem?.isHidden = !supplied.isVisible
     }
     @objc private func performExtensionMenuAction() { appExtension?.settingsMenuItem?.action() }
-    private func refreshUpdateMenu() {
-        let update = UpdateManager.shared
-        checkUpdateItem?.isHidden = true
-        checkUpdateItem?.isEnabled = false
-        updateItem?.isHidden = true
-        updateItem?.title = update.menuTitle
-        updateItem?.isEnabled = !update.state.busy
-        quitItem?.isEnabled = !update.preventsTermination
-    }
-    @objc private func checkUpdates() { UpdateManager.shared.check() }
-    @objc private func presentUpdate() { UpdateManager.shared.present() }
     @objc private func showSearch() {
         if welcomeState?.isShowing == true { welcomeController?.present() }
         else { panel.show(source: .menu) }
@@ -272,12 +250,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
     @objc private func quit() { NSApp.terminate(nil) }
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        UpdateManager.shared.preventsTermination ? .terminateCancel : .terminateNow
-    }
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls { appExtension?.handle(url) }
     }
-    func applicationWillTerminate(_ notification: Notification) { if !secondaryInstance { topics.stop(); appExtension?.stop(); externalDrives.stop(); UpdateManager.shared.stop() }; settingsController?.model.stopRefreshing(); permissionTimer?.invalidate(); hotKey?.unregister(); manager?.stop() }
+    func applicationWillTerminate(_ notification: Notification) { if !secondaryInstance { topics.stop(); appExtension?.stop(); externalDrives.stop() }; settingsController?.model.stopRefreshing(); permissionTimer?.invalidate(); hotKey?.unregister(); manager?.stop() }
     deinit { if let languageObserver { NotificationCenter.default.removeObserver(languageObserver) } }
 }
