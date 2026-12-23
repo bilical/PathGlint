@@ -4,7 +4,7 @@ import OilFindCore
 import COilFind
 
 let args = Array(CommandLine.arguments.dropFirst())
-let dbDefault = NSHomeDirectory() + "/Library/Caches/Oil Find/cli-index.oilfind"
+let dbDefault = NSHomeDirectory() + "/Library/Caches/PathGlint/cli-index.oilfind"
 func option(_ key: String, fallback: String = "") -> String {
     guard let i = args.firstIndex(of: key), i + 1 < args.count else { return fallback }
     return args[i+1]

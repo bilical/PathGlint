@@ -28,7 +28,7 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
     private let snapshot: Bool
     private let preferences: UserDefaults
     private let recentQueries: RecentQueries
-    private let queue = DispatchQueue(label: "com.oiloil.find.search", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "com.bilical.pathglint.search", qos: .userInteractive)
     private let generation = SearchGeneration(), cache = SearchCache()
     private var timer: Timer?
     private var stateView: NSView?
@@ -101,8 +101,8 @@ final class SearchViewController: NSViewController, NSWindowDelegate, NSMenuDele
         else { refreshProgress() }
     }
     func panelDidHide() { recordCurrentQuery(); additionalSearchProvider?.visibilityChanged(false) }
-    private let additionalQueue = DispatchQueue(label: "com.oiloil.find.additional", qos: .userInitiated)
-    private let supplementQueue = DispatchQueue(label: "com.oiloil.find.supplement", qos: .userInteractive)
+    private let additionalQueue = DispatchQueue(label: "com.bilical.pathglint.additional", qos: .userInitiated)
+    private let supplementQueue = DispatchQueue(label: "com.bilical.pathglint.supplement", qos: .userInteractive)
     var additionalSources: (() -> [SearchSource])?
     private var sourceCaches: [String: SearchCache] = [:]
     private var sourceCacheStores: [String: ObjectIdentifier] = [:]

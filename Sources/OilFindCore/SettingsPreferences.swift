@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SettingsPreferences {
-    public static let excludedExtensionsChanged = Notification.Name("com.oiloil.find.excludedExtensionsChanged")
+    public static let excludedExtensionsChanged = Notification.Name("com.bilical.pathglint.excludedExtensionsChanged")
     public static func setExcludedExtensions(_ text: String, in defaults: UserDefaults = .standard) -> String {
         let values = IndexConfig.normalizeExtensions(text)
         let previous = defaults.stringArray(forKey: "excludedExtensions") ?? []

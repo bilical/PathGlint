@@ -1,6 +1,8 @@
-# Oil Find
+# PathGlint
 
-免费开源的 macOS 原生文件搜索工具（苹果版的 Everything），按 ⇧⌘F 唤起搜索面板。架构与索引不变量见 `docs/ARCHITECTURE.md`。
+This fork builds the open-source macOS app only. Keep the upstream MIT attribution and source module names. The app uses `com.bilical.pathglint`, separate data directories, manual updates, and an unconditional open-source application target; do not add the upstream private extension or restore the upstream updater. AI-topic indexing is opt-in. Use `scripts/build-app.sh` and `scripts/package.sh`; both produce PathGlint artifacts. The original website and its scripts are reference-only and must not be deployed by CI.
+
+## Upstream architecture and conventions
 
 ## 目录
 
@@ -28,14 +30,9 @@ scripts/build-app.sh --debug
 scripts/package.sh
 ```
 
-`Pro/` 是工作区内可选的独立私有仓库，不属于本公开仓库，由 `/Pro/` 忽略规则排除。缺少私有模块时构建免费版；本机存在私有模块时可强制验证免费版：
+PathGlint does not build the upstream private add-on, even if a directory named Pro exists locally.
 
-```sh
-OILFIND_FREE=1 swift build
-OILFIND_FREE=1 swift test --filter '<受影响的测试>'
-```
-
-官网使用 Node.js 22 与 pnpm：
+上游参考官网使用 Node.js 22 与 pnpm：
 
 ```sh
 cd site

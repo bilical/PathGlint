@@ -1,12 +1,12 @@
 #!/bin/bash
-# Creates the stable self-signed code-signing identity used for Oil Find releases.
+# Creates the stable self-signed code-signing identity used for PathGlint releases.
 # A stable identity lets macOS keep Full Disk Access across updates (ad-hoc builds
 # get a new identity every time). Run once on the release Mac; keep the backup safe.
 set -euo pipefail
 
-NAME="Oil Find Self-Signed"
+NAME="PathGlint Self-Signed"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
-BACKUP_DIR="$HOME/Documents/Oil Find Signing"
+BACKUP_DIR="$HOME/Documents/PathGlint Signing"
 P12="${BACKUP_DIR}/oil-find-signing.p12"
 OPENSSL=/usr/bin/openssl
 

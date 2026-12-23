@@ -19,9 +19,9 @@ final class AITopicManager: ObservableObject {
     private let detectProviders: () -> Set<AITopicProvider>
     let url: URL
     private let locations: AITopicLocations
-    private let writerQueue = DispatchQueue(label: "com.oiloil.find.topics.import", qos: .utility)
-    private let readerQueue = DispatchQueue(label: "com.oiloil.find.topics.search", qos: .userInitiated)
-    private let eventQueue = DispatchQueue(label: "com.oiloil.find.topics.events", qos: .utility)
+    private let writerQueue = DispatchQueue(label: "com.bilical.pathglint.topics.import", qos: .utility)
+    private let readerQueue = DispatchQueue(label: "com.bilical.pathglint.topics.search", qos: .userInitiated)
+    private let eventQueue = DispatchQueue(label: "com.bilical.pathglint.topics.events", qos: .utility)
     private let lock = NSLock()
     private var selectedProviders = Set(AITopicProvider.allCases)
     private var lifecycle = 0, queryGeneration = 0
@@ -42,7 +42,7 @@ final class AITopicManager: ObservableObject {
     #if DEBUG
     private(set) var snapshot = false
     #endif
-    static let defaultURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Oil Find/ai-topics/index.sqlite")
+    static let defaultURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/PathGlint/ai-topics/index.sqlite")
     private static func providerPreferenceKey(_ provider: AITopicProvider) -> String { "aiTopicsProvider.\(provider.rawValue).enabled" }
     init(defaults: UserDefaults = .standard, url: URL? = nil, locations: AITopicLocations = .local,
          detectProviders: @escaping () -> Set<AITopicProvider> = { AITopicInstallation.installed() }) {
@@ -108,7 +108,7 @@ final class AITopicManager: ObservableObject {
         syncQueue = AITopicSyncQueue(); failedProviders.removeAll()
         onAvailabilityChange?()
         guard usable else { indexing = false; failed = false; onChange?(); return }
-        // Enabled installations may create their data directory after Oil Find starts.
+        // Enabled installations may create their data directory after PathGlint starts.
         var roots: [String] = []
         if providers.contains(.codex) { roots.append(locations.codex.path) }
         if providers.contains(.claude) { roots.append(contentsOf: [locations.claude.path, locations.claudeDesktop.path]) }
@@ -298,7 +298,7 @@ final class AITopicManager: ObservableObject {
     }
     private static func reportFailure(_ error: Error, provider: AITopicProvider, stage: String) {
         #if DEBUG
-        NSLog("Oil Find topic sync: provider=%@ stage=%@ error=%@", provider.rawValue, stage, error.localizedDescription)
+        NSLog("PathGlint topic sync: provider=%@ stage=%@ error=%@", provider.rawValue, stage, error.localizedDescription)
         #endif
     }
     func search(_ text: String, provider: AITopicProvider?, limit: Int = 100, completion: @escaping (Result<AITopicSearchResult, Error>) -> Void) {

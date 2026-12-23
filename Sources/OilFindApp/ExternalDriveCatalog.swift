@@ -89,8 +89,8 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
     private var ejectingDevices = Set<String>()
     private var unmountingVolumes = Set<String>()
     private var approvalsInProgress = Set<String>()
-    private let discoveryQueue = DispatchQueue(label: "com.oiloil.find.external-discovery", qos: .utility)
-    private let ioQueue = DispatchQueue(label: "com.oiloil.find.external-catalog", qos: .utility)
+    private let discoveryQueue = DispatchQueue(label: "com.bilical.pathglint.external-discovery", qos: .utility)
+    private let ioQueue = DispatchQueue(label: "com.bilical.pathglint.external-catalog", qos: .utility)
     private let persistence: ExternalDrivePersistence
     private let catalogChanges = PassthroughSubject<Void, Never>()
     private var lastKnownDrives: [ExternalDriveInfo] = []
@@ -106,7 +106,7 @@ final class ExternalDriveCatalog: ObservableObject, ExternalDriveCatalogReading 
     var allowDiskImages = false
     #endif
 
-    init(directory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Oil Find/external-drives", isDirectory: true),
+    init(directory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/PathGlint/external-drives", isDirectory: true),
          monitor: ExternalDriveMonitoring = ExternalVolumeMonitor(),
          initialPreferences: ExternalDrivePreferences? = nil,
          discover: @escaping () -> [ExternalVolume] = ExternalVolumeMonitor.mounted,

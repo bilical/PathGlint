@@ -8,17 +8,10 @@ jobs:
     runs-on: macos-15
     env:
       CI: "true"
-      OILFIND_FREE: "1"
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Apply reviewed rebrand patch if needed
-        run: |
-          if [ -f pathglint-bootstrap.patch ]; then
-            git apply --check pathglint-bootstrap.patch
-            git apply pathglint-bootstrap.patch
-          fi
       - name: Show toolchain
         run: |
           uname -m

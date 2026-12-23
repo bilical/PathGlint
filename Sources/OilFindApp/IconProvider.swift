@@ -7,7 +7,7 @@ final class IconProvider {
     private let paths = NSCache<NSString, NSImage>()
     private var extensions: [String: NSImage] = [:]
     private var pending: [String: [(NSImage) -> Void]] = [:]
-    private let queue = DispatchQueue(label: "com.oiloil.find.icons", qos: .utility)
+    private let queue = DispatchQueue(label: "com.bilical.pathglint.icons", qos: .utility)
     var isIdle: Bool { pending.isEmpty }
     init() { paths.countLimit = 500 }
     func thumbnail(path: String, modified: Date, completion: @escaping (NSImage) -> Void) {

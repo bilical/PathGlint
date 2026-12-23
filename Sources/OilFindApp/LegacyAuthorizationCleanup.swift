@@ -4,12 +4,12 @@ import Security
 
 enum LegacyAuthorizationCleanup {
     static let completedKey = "legacyAuthorizationCleanupCompleted"
-    static let keychainService = "com.oiloil.find.trial"
+    static let keychainService = "com.bilical.pathglint.trial"
     private static let exactDefaultsKeys = ["trialStartedAt", "trialLastSeenAt", "licenseAPI", "deviceFallbackID"]
 
     static var licenseFileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Oil Find/license.json")
+            .appendingPathComponent("Library/Application Support/PathGlint/license.json")
     }
 
     static func run(

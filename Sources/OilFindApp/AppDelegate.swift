@@ -5,7 +5,7 @@ import os
 import OilFindCore
 
 enum AppLog {
-    static let logger = Logger(subsystem: "com.oiloil.find", category: "app")
+    static let logger = Logger(subsystem: "com.bilical.pathglint", category: "app")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -36,10 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var indexStateStartedAt = ProcessInfo.processInfo.systemUptime
     private var limited = false
     private var countItem: NSMenuItem?, limitedItem: NSMenuItem?, loginItem: NSMenuItem?, rescanItem: NSMenuItem?
-    static let dbURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Oil Find/index.oilfind")
-    private static let showRequest = Notification.Name("com.oiloil.find.show")
+    static let dbURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/PathGlint/index.oilfind")
+    private static let showRequest = Notification.Name("com.bilical.pathglint.show")
     func applicationDidFinishLaunching(_ notification: Notification) {
-        LegacyAuthorizationCleanup.run()
         DispatchQueue.global(qos: .utility).async { _ = Pinyin.shared }
         if let id = Bundle.main.bundleIdentifier, NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
             secondaryInstance = true
@@ -242,8 +241,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func performExtensionMenuAction() { appExtension?.settingsMenuItem?.action() }
     private func refreshUpdateMenu() {
         let update = UpdateManager.shared
-        checkUpdateItem?.isEnabled = update.canCheck
-        updateItem?.isHidden = update.manifest == nil
+        checkUpdateItem?.isHidden = true
+        checkUpdateItem?.isEnabled = false
+        updateItem?.isHidden = true
         updateItem?.title = update.menuTitle
         updateItem?.isEnabled = !update.state.busy
         quitItem?.isEnabled = !update.preventsTermination

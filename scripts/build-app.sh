@@ -3,21 +3,23 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
 CONFIGURATION=release
-APP_PATH="$PROJECT_DIR/build/Oil Find.app"
+APP_PATH="$PROJECT_DIR/build/PathGlint.app"
 case "${1:-}" in
     '') [[ $# -eq 0 ]] || exit 2 ;;
-    --debug) [[ $# -eq 1 ]] || exit 2; CONFIGURATION=debug; APP_PATH="$PROJECT_DIR/build/debug/Oil Find.app" ;;
+    --debug) [[ $# -eq 1 ]] || exit 2; CONFIGURATION=debug; APP_PATH="$PROJECT_DIR/build/debug/PathGlint.app" ;;
     *) printf '%s\n' 'Usage: scripts/build-app.sh [--debug]' >&2; exit 2 ;;
 esac
+rm -rf "$APP_PATH"
 swift build -c "$CONFIGURATION"
 BINARY_DIR="$(swift build -c "$CONFIGURATION" --show-bin-path)"
 mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Resources"
-cp "$BINARY_DIR/OilFind" "$APP_PATH/Contents/MacOS/OilFind"
+cp "$BINARY_DIR/OilFind" "$APP_PATH/Contents/MacOS/PathGlint"
 if [[ "$CONFIGURATION" == release ]]; then
     # Release bundles omit debug symbols containing local source paths.
-    strip -S "$APP_PATH/Contents/MacOS/OilFind"
+    strip -S "$APP_PATH/Contents/MacOS/PathGlint"
 fi
 cp "Resources/Info.plist" "$APP_PATH/Contents/Info.plist"
+cp LICENSE "$APP_PATH/Contents/Resources/LICENSE"
 if [[ "$CONFIGURATION" == debug ]]; then
     python3 - "$APP_PATH/Contents/Info.plist" <<'PY'
 import plistlib, sys
@@ -25,8 +27,8 @@ path = sys.argv[1]
 with open(path, 'rb') as source:
     info = plistlib.load(source)
 info['CFBundleIdentifier'] += '.debug'
-info['CFBundleName'] = 'Oil Find Debug'
-info['CFBundleDisplayName'] = 'Oil Find Debug'
+info['CFBundleName'] = 'PathGlint Debug'
+info['CFBundleDisplayName'] = 'PathGlint Debug'
 info.pop('CFBundleURLTypes', None)
 with open(path, 'wb') as target:
     plistlib.dump(info, target)
@@ -47,16 +49,14 @@ for target in package["targets"]:
         name = package["name"] + "_" + target["c99name"] + ".bundle"
         shutil.copytree(binary / name, resources / name)
 ' "$BINARY_DIR" "$APP_PATH/Contents/Resources"
-SELF_SIGNED="Oil Find Self-Signed"
+# Keep Finder and file-provider metadata out of the freshly assembled app.
+xattr -cr "$APP_PATH"
 if [[ "$CONFIGURATION" == debug ]]; then
-    codesign --force --sign - --identifier com.oiloil.find.debug "$APP_PATH"
-elif [[ -n "${OILFIND_SIGN_IDENTITY:-}" ]]; then
-    codesign --force --sign "$OILFIND_SIGN_IDENTITY" --identifier com.oiloil.find --options runtime --timestamp "$APP_PATH"
-elif security find-identity -v -p codesigning | grep -q "\"$SELF_SIGNED\""; then
-    # Stable identity: macOS keeps Full Disk Access across updates. See scripts/create-signing-cert.sh.
-    codesign --force --sign "$SELF_SIGNED" --identifier com.oiloil.find "$APP_PATH"
+    codesign --force --sign - --identifier com.bilical.pathglint.debug "$APP_PATH"
+elif [[ -n "${PATHGLINT_SIGN_IDENTITY:-}" ]]; then
+    codesign --force --sign "$PATHGLINT_SIGN_IDENTITY" --identifier com.bilical.pathglint --options runtime --timestamp "$APP_PATH"
 else
-    codesign --force --sign - --identifier com.oiloil.find "$APP_PATH"
+    codesign --force --sign - --identifier com.bilical.pathglint "$APP_PATH"
 fi
 if [[ "$CONFIGURATION" == debug ]]; then
     python3 Tests/Scripts/test_debug_launch.py "$APP_PATH"

@@ -242,15 +242,9 @@ private struct UpdateSettingsRow: View {
     @ObservedObject var update: UpdateManager
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Toggle(L10n.text("update.auto"), isOn: $update.automatic)
-                    Text(L10n.text("update.autoHint")).font(.footnote).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                Button(L10n.text("update.check")) { update.check() }.disabled(!update.canCheck)
-            }
+            Text(L10n.chinese ? "PathGlint 开源版本 · 手动更新" : "PathGlint Open Source · Manual Updates")
+            Link(L10n.chinese ? "查看 GitHub 仓库" : "View GitHub repository",
+                 destination: URL(string: "https://github.com/bilical/PathGlint")!)
             Text(UpdateManager.current.version.text).font(.footnote).foregroundStyle(.secondary)
         }
     }

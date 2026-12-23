@@ -12,9 +12,9 @@ public final class IndexManager {
     private let dbURL: URL
     private let volumeUUID: String?
     private let lock = NSLock()
-    private let eventQueue = DispatchQueue(label: "com.oiloil.find.events", qos: .utility)
-    private let scanQueue = DispatchQueue(label: "com.oiloil.find.scan", qos: .utility)
-    private let saveQueue = DispatchQueue(label: "com.oiloil.find.save", qos: .background)
+    private let eventQueue = DispatchQueue(label: "com.bilical.pathglint.events", qos: .utility)
+    private let scanQueue = DispatchQueue(label: "com.bilical.pathglint.scan", qos: .utility)
+    private let saveQueue = DispatchQueue(label: "com.bilical.pathglint.save", qos: .background)
     private let eventKey = DispatchSpecificKey<Bool>(), saveKey = DispatchSpecificKey<Bool>()
     private var currentState: State = .idle, currentStore: IndexStore?, currentScanner: Scanner?
     private var rescanning = false, active = false, generation = 0, summary: ApplySummary?
@@ -221,7 +221,7 @@ public final class IndexManager {
             // the new stream while scanning is tracked separately and still queues recovery.
             self.recoveryRescanPending = false
             #if DEBUG
-            NSLog("Oil Find file scan start: watermark=%llu epoch=%llu fresh=%d", startId, self.watcherEpoch, watching ? 1 : 0)
+            NSLog("PathGlint file scan start: watermark=%llu epoch=%llu fresh=%d", startId, self.watcherEpoch, watching ? 1 : 0)
             #endif
         }
         onScannerCreated?(scanner)
@@ -297,12 +297,12 @@ public final class IndexManager {
             self?.receiveEvents(changes, mustRescanAll: rescan, token: token, epoch: epoch)
         }
         watcher = w
-        if !w.start() { fputs("Oil Find: cannot start FSEvents\n", stderr) }
+        if !w.start() { fputs("PathGlint: cannot start FSEvents\n", stderr) }
     }
     private func receiveEvents(_ changes: [FSChange], mustRescanAll: Bool, token: Int, epoch: UInt64) {
         guard valid(token), epoch == watcherEpoch else {
             #if DEBUG
-            if mustRescanAll { NSLog("Oil Find stale file recovery ignored: events=%d min=%llu max=%llu epoch=%llu current=%llu", changes.count, changes.map(\.eventId).min() ?? 0, changes.map(\.eventId).max() ?? 0, epoch, watcherEpoch) }
+            if mustRescanAll { NSLog("PathGlint stale file recovery ignored: events=%d min=%llu max=%llu epoch=%llu current=%llu", changes.count, changes.map(\.eventId).min() ?? 0, changes.map(\.eventId).max() ?? 0, epoch, watcherEpoch) }
             #endif
             return
         }
@@ -325,7 +325,7 @@ public final class IndexManager {
             bufferedRescan = bufferedRescan || mustRescanAll
             onBufferedEvents?(changes)
             #if DEBUG
-            if mustRescanAll { NSLog("Oil Find buffered file recovery: events=%d min=%llu max=%llu watermark=%llu epoch=%llu", changes.count, changes.map(\.eventId).min() ?? 0, changes.map(\.eventId).max() ?? 0, scanStartEventId, epoch) }
+            if mustRescanAll { NSLog("PathGlint buffered file recovery: events=%d min=%llu max=%llu watermark=%llu epoch=%llu", changes.count, changes.map(\.eventId).min() ?? 0, changes.map(\.eventId).max() ?? 0, scanStartEventId, epoch) }
             #endif
         } else { handleEvents(changes, mustRescanAll: mustRescanAll) }
     }
@@ -340,7 +340,7 @@ public final class IndexManager {
         if mustRescanAll {
             #if DEBUG
             let flags = Set(changes.map { String($0.flags, radix: 16) }).sorted().joined(separator: ",")
-            NSLog("Oil Find file recovery: events=%d flags=%@ pending=%d min=%llu max=%llu watermark=%llu epoch=%llu", changes.count, flags, isRescanning ? 1 : 0, changes.map(\.eventId).min() ?? 0, changes.map(\.eventId).max() ?? 0, scanStartEventId, watcherEpoch)
+            NSLog("PathGlint file recovery: events=%d flags=%@ pending=%d min=%llu max=%llu watermark=%llu epoch=%llu", changes.count, flags, isRescanning ? 1 : 0, changes.map(\.eventId).min() ?? 0, changes.map(\.eventId).max() ?? 0, scanStartEventId, watcherEpoch)
             #endif
             if unresolvedLossCursor == nil { unresolvedLossCursor = self.store.map { store in store.read { store.lastEventId } } }
             if isRescanning { recoveryRescanPending = true }
@@ -389,7 +389,7 @@ public final class IndexManager {
         }
         guard let token else { return }
         #if DEBUG
-        NSLog("Oil Find file rescan: reason=%@", reason)
+        NSLog("PathGlint file rescan: reason=%@", reason)
         #endif
         let config = self.config
         onRescanStart?()
@@ -432,7 +432,7 @@ public final class IndexManager {
             // The saved versions are captured under the same read lock as the file snapshot.
             let saved = try s.saveSnapshot(to: dbURL.path)
             savedStore = s; savedVersion = saved.version; savedMetadataVersion = saved.metadataVersion
-        } catch { fputs("Oil Find: save failed: \(error)\n", stderr) }
+        } catch { fputs("PathGlint: save failed: \(error)\n", stderr) }
     }
     public func saveNow() {
         if DispatchQueue.getSpecific(key: saveKey) == true { saveChanged() }

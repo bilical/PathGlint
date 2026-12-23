@@ -35,7 +35,7 @@ protocol ExternalDriveMonitoring: AnyObject {
 
 /// Disk Arbitration approvals run off the main thread and never return a dissenter.
 final class ExternalVolumeMonitor: ExternalDriveMonitoring {
-    private let queue = DispatchQueue(label: "com.oiloil.find.external-volumes", qos: .utility)
+    private let queue = DispatchQueue(label: "com.bilical.pathglint.external-volumes", qos: .utility)
     private var session: DASession?
     var onChange: (() -> Void)?
     var beforeEject: ((String) -> Void)?

@@ -30,20 +30,14 @@ final class UpdateManager: ObservableObject {
     private var started = false
     private var readyToRelaunch = false
     var preventsTermination: Bool { state.installing && !readyToRelaunch }
-    var canCheck: Bool {
-        #if DEBUG
-        return false
-        #else
-        return !state.busy
-        #endif
-    }
+    var canCheck: Bool { false }
     init(snapshot: Bool = false, preferences: UpdatePreferences = UpdatePreferences(), current: UpdateVersion = UpdateManager.current) {
         self.snapshot = snapshot; self.preferences = preferences
         runningVersion = current
-        automatic = snapshot ? true : preferences.automatic
+        automatic = false
     }
     func start() {
-        #if !DEBUG
+        #if PATHGLINT_ENABLE_UPDATER && !DEBUG
         started = true; schedule(delay: 30)
         #endif
     }
@@ -56,7 +50,7 @@ final class UpdateManager: ObservableObject {
         }
     }
     func check(manual: Bool = true) {
-        #if !DEBUG
+        #if PATHGLINT_ENABLE_UPDATER && !DEBUG
         guard !snapshot, !state.busy else { return }
         setState(.checking)
         Task { @MainActor in
@@ -88,7 +82,7 @@ final class UpdateManager: ObservableObject {
         self.manifest = nil; setState(.idle); dismiss()
     }
     func install() {
-        #if !DEBUG
+        #if PATHGLINT_ENABLE_UPDATER && !DEBUG
         guard let manifest, !state.busy, !snapshot else { return }
         readyToRelaunch = false
         setState(.downloading(0))
@@ -121,7 +115,7 @@ final class UpdateManager: ObservableObject {
         }
         #endif
     }
-    func openWebsite() { NSWorkspace.shared.open(URL(string: "https://find.oiloil.org")!) }
+    func openWebsite() { NSWorkspace.shared.open(URL(string: "https://github.com/bilical/PathGlint")!) }
     func reportLaunchFailure(_ failure: UpdateFailure) { setState(.failed(failure)); present() }
     private func setState(_ value: UpdateState) { state = value; onChange?() }
     var menuTitle: String {
