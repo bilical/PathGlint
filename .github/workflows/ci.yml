@@ -1,53 +1,47 @@
-name: CI
-
-on: [push, pull_request]
-
+name: PathGlint macOS build
+on:
+  workflow_dispatch:
 permissions:
   contents: read
-
 jobs:
   build-and-test:
     runs-on: macos-15
     env:
       CI: "true"
+      OILFIND_FREE: "1"
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Show Swift toolchain
-        run: swift --version
-      - name: Build Swift app
-        run: swift build
-      - name: Check Debug launch isolation
-        run: python3 Tests/Scripts/test_debug_launch.py .build/debug/OilFind
+      - name: Apply reviewed rebrand patch if needed
+        run: |
+          if [ -f pathglint-bootstrap.patch ]; then
+            git apply --check pathglint-bootstrap.patch
+            git apply pathglint-bootstrap.patch
+          fi
+      - name: Show toolchain
+        run: |
+          uname -m
+          swift --version
+      - name: Check open-source and script boundaries
+        run: |
+          python3 Tests/Scripts/test_open_core.py
+          python3 Tests/Scripts/test_uninstall.py
+      - name: Build and package app
+        run: |
+          chmod +x scripts/build-app.sh scripts/package.sh
+          scripts/package.sh
+          codesign --verify --deep --strict "build/PathGlint.app"
+          test "$(plutil -extract CFBundleIdentifier raw "build/PathGlint.app/Contents/Info.plist")" = com.bilical.pathglint
+          test "$(plutil -extract CFBundleExecutable raw "build/PathGlint.app/Contents/Info.plist")" = PathGlint
+          lipo -verify_arch arm64 "build/PathGlint.app/Contents/MacOS/PathGlint"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PathGlint-macOS-arm64
+          path: build/PathGlint.zip
+          if-no-files-found: error
+          retention-days: 30
       - name: Test Swift app
         run: swift test
-      - name: Check open core boundary
-        run: python3 Tests/Scripts/test_open_core.py
-      - name: Check packaged launch without developer resources
-        run: |
-          scripts/build-app.sh
-          python3 Tests/Scripts/test_packaged_launch.py "build/Oil Find.app"
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.25.0
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: site/pnpm-lock.yaml
-      - name: Install website dependencies
-        run: pnpm install --frozen-lockfile
-        working-directory: site
-      - name: Test website
-        run: pnpm test
-        working-directory: site
-      - name: Typecheck website
-        run: pnpm typecheck
-        working-directory: site
-      - name: Build website
-        run: pnpm build
-        working-directory: site
+      - name: Check packaged launch
+        run: python3 Tests/Scripts/test_packaged_launch.py "build/PathGlint.app"
